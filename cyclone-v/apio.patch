@@ -1,0 +1,958 @@
+diff --git a/apio/common/build_report.py b/apio/common/build_report.py
+index f20c1724..25401b1f 100644
+--- a/apio/common/build_report.py
++++ b/apio/common/build_report.py
+@@ -55,6 +55,7 @@ def _identify_build_architecture(json_dict: dict[str, Any]) -> ApioArch:
+         "TRELLIS": ApioArch.ecp5,
+         "IOLOGICI": ApioArch.gowin,
+         "SLICE": ApioArch.xilinx,
++        "MISTRAL_": ApioArch.cyclonev,
+     }
+ 
+     # -- Collect all archs whose patterns match.
+@@ -100,6 +101,10 @@ def _parse_clk_net_name(clk_net: str, arch: ApioArch) -> str:
+             "",
+         )
+ 
++    # -- Handle Cyclone V, e.g. "clk_MISTRAL_IB_PAD_O_MISTRAL_CLKBUF_A_Q".
++    if arch == ApioArch.cyclonev:
++        return clk_net.split("_MISTRAL_")[0] or clk_net
++
+     # -- Handle unknown architecture.
+     fatal_error(f"Unexpected FPGA architecture: {arch}")
+ 
+diff --git a/apio/common/proto/src/apio-common.proto b/apio/common/proto/src/apio-common.proto
+index af406025..6dd73ecf 100644
+--- a/apio/common/proto/src/apio-common.proto
++++ b/apio/common/proto/src/apio-common.proto
+@@ -26,6 +26,7 @@ enum ApioArch {
+   ecp5 = 2;
+   gowin = 3;
+   xilinx = 4;
++  cyclonev = 5;
+ }
+ 
+ 
+diff --git a/apio/common/proto/src/apio-definitions.proto b/apio/common/proto/src/apio-definitions.proto
+index d19c5e55..54f7c326 100644
+--- a/apio/common/proto/src/apio-definitions.proto
++++ b/apio/common/proto/src/apio-definitions.proto
+@@ -76,6 +76,10 @@ message FpgaXilinxParams {
+   required string nextpnr_device = 3 [json_name = "nextpnr-device"];
+ }
+ 
++message FpgaCyclonevParams {
++  required string nextpnr_device = 1 [json_name = "nextpnr-device"];
++}
++
+ message FpgaDefinition {
+   required ApioArch arch = 1;
+   required string vendor_part = 2 [json_name = "vendor-part"];
+@@ -86,6 +90,7 @@ message FpgaDefinition {
+     FpgaEcp5Params ecp5_params = 11 [json_name = "ecp5-params"];
+     FpgaGowinParams gowin_params = 12 [json_name = "gowin-params"];
+     FpgaXilinxParams xilinx_params = 13 [json_name = "xilinx-params"];
++    FpgaCyclonevParams cyclonev_params = 14 [json_name = "cyclonev-params"];
+   }
+ }
+ 
+diff --git a/apio/common/proto/stubs/apio_common_pb2.py b/apio/common/proto/stubs/apio_common_pb2.py
+index 793281e6..4736e158 100644
+--- a/apio/common/proto/stubs/apio_common_pb2.py
++++ b/apio/common/proto/stubs/apio_common_pb2.py
+@@ -27,7 +27,7 @@ _sym_db = _symbol_database.Default()
+ 
+ 
+ 
+-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x11\x61pio-common.proto\x12\x11\x61pio.common.proto\"(\n\tNameValue\x12\x0c\n\x04name\x18\x01 \x02(\t\x12\r\n\x05value\x18\x02 \x02(\t\"\x8e\x01\n\x0c\x45nvMutations\x12\x13\n\x0b\x61\x64\x64_to_path\x18\x01 \x03(\t\x12\x16\n\x0e\x64\x65lete_env_var\x18\x02 \x03(\t\x12\x32\n\x0c\x61\x64\x64_env_vars\x18\x03 \x03(\x0b\x32\x1c.apio.common.proto.NameValue\x12\x1d\n\x15pyinstaller_linux_fix\x18\x04 \x02(\x08*6\n\x08\x41pioArch\x12\t\n\x05ice40\x10\x01\x12\x08\n\x04\x65\x63p5\x10\x02\x12\t\n\x05gowin\x10\x03\x12\n\n\x06xilinx\x10\x04')
++DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x11\x61pio-common.proto\x12\x11\x61pio.common.proto\"(\n\tNameValue\x12\x0c\n\x04name\x18\x01 \x02(\t\x12\r\n\x05value\x18\x02 \x02(\t\"\x8e\x01\n\x0c\x45nvMutations\x12\x13\n\x0b\x61\x64\x64_to_path\x18\x01 \x03(\t\x12\x16\n\x0e\x64\x65lete_env_var\x18\x02 \x03(\t\x12\x32\n\x0c\x61\x64\x64_env_vars\x18\x03 \x03(\x0b\x32\x1c.apio.common.proto.NameValue\x12\x1d\n\x15pyinstaller_linux_fix\x18\x04 \x02(\x08*D\n\x08\x41pioArch\x12\t\n\x05ice40\x10\x01\x12\x08\n\x04\x65\x63p5\x10\x02\x12\t\n\x05gowin\x10\x03\x12\n\n\x06xilinx\x10\x04\x12\x0c\n\x08\x63yclonev\x10\x05')
+ 
+ _globals = globals()
+ _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
+@@ -35,7 +35,7 @@ _builder.BuildTopDescriptorsAndMessages(DESCRIPTOR, 'apio_common_pb2', _globals)
+ if not _descriptor._USE_C_DESCRIPTORS:
+   DESCRIPTOR._loaded_options = None
+   _globals['_APIOARCH']._serialized_start=227
+-  _globals['_APIOARCH']._serialized_end=281
++  _globals['_APIOARCH']._serialized_end=295
+   _globals['_NAMEVALUE']._serialized_start=40
+   _globals['_NAMEVALUE']._serialized_end=80
+   _globals['_ENVMUTATIONS']._serialized_start=83
+diff --git a/apio/common/proto/stubs/apio_common_pb2.pyi b/apio/common/proto/stubs/apio_common_pb2.pyi
+index cd9cdb54..4b26bae1 100644
+--- a/apio/common/proto/stubs/apio_common_pb2.pyi
++++ b/apio/common/proto/stubs/apio_common_pb2.pyi
+@@ -16,10 +16,12 @@ class ApioArch(int, metaclass=_enum_type_wrapper.EnumTypeWrapper):
+     ecp5: _ClassVar[ApioArch]
+     gowin: _ClassVar[ApioArch]
+     xilinx: _ClassVar[ApioArch]
++    cyclonev: _ClassVar[ApioArch]
+ ice40: ApioArch
+ ecp5: ApioArch
+ gowin: ApioArch
+ xilinx: ApioArch
++cyclonev: ApioArch
+ 
+ class NameValue(_message.Message):
+     __slots__ = ("name", "value")
+diff --git a/apio/common/proto/stubs/apio_definitions_pb2.py b/apio/common/proto/stubs/apio_definitions_pb2.py
+index c464565f..f5d1d841 100644
+--- a/apio/common/proto/stubs/apio_definitions_pb2.py
++++ b/apio/common/proto/stubs/apio_definitions_pb2.py
+@@ -29,7 +29,7 @@ _sym_db = _symbol_database.Default()
+ from . import apio_common_pb2 as apio__common__pb2
+ 
+ 
+-DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x16\x61pio-definitions.proto\x12\x11\x61pio.common.proto\x1a\x11\x61pio-common.proto\"D\n\x16\x42oardProgrammerSection\x12\n\n\x02id\x18\x01 \x02(\t\x12\x1e\n\nextra_args\x18\x02 \x01(\tR\nextra-args\"Q\n\x0f\x42oardUsbSection\x12\x0b\n\x03vid\x18\x01 \x01(\t\x12\x0b\n\x03pid\x18\x02 \x01(\t\x12$\n\rproduct_regex\x18\x03 \x01(\tR\rproduct-regex\"6\n\x14\x42oardTinyprogSection\x12\x1e\n\nname_regex\x18\x01 \x02(\tR\nname-regex\"\xeb\x01\n\x0f\x42oardDefinition\x12\x13\n\x0b\x64\x65scription\x18\x01 \x02(\t\x12\x18\n\x07\x66pga_id\x18\x02 \x02(\tR\x07\x66pga-id\x12=\n\nprogrammer\x18\x03 \x02(\x0b\x32).apio.common.proto.BoardProgrammerSection\x12/\n\x03usb\x18\x04 \x01(\x0b\x32\".apio.common.proto.BoardUsbSection\x12\x39\n\x08tinyprog\x18\x05 \x01(\x0b\x32\'.apio.common.proto.BoardTinyprogSection\"_\n\x0f\x46pgaIce40Params\x12\"\n\x0cnextpnr_type\x18\x01 \x02(\tR\x0cnextpnr-type\x12(\n\x0fnextpnr_package\x18\x02 \x02(\tR\x0fnextpnr-package\"\x84\x01\n\x0e\x46pgaEcp5Params\x12\"\n\x0cnextpnr_type\x18\x01 \x02(\tR\x0cnextpnr-type\x12(\n\x0fnextpnr_package\x18\x02 \x02(\tR\x0fnextpnr-package\x12$\n\rnextpnr_speed\x18\x03 \x02(\tR\rnextpnr-speed\"\xab\x01\n\x0f\x46pgaGowinParams\x12\"\n\x0cyosys_family\x18\x01 \x02(\tR\x0cyosys-family\x12&\n\x0enextpnr_device\x18\x02 \x02(\tR\x0enextpnr-device\x12&\n\x0enextpnr_family\x18\x03 \x02(\tR\x0enextpnr-family\x12$\n\rpacker_device\x18\x04 \x02(\tR\rpacker-device\"~\n\x10\x46pgaXilinxParams\x12\x1e\n\nyosys_arch\x18\x01 \x02(\tR\nyosys-arch\x12\"\n\x0cyosys_family\x18\x02 \x02(\tR\x0cyosys-family\x12&\n\x0enextpnr_device\x18\x03 \x02(\tR\x0enextpnr-device\"\xa2\x03\n\x0e\x46pgaDefinition\x12)\n\x04\x61rch\x18\x01 \x02(\x0e\x32\x1b.apio.common.proto.ApioArch\x12 \n\x0bvendor_part\x18\x02 \x02(\tR\x0bvendor-part\x12\x0c\n\x04size\x18\x03 \x02(\t\x12H\n\x0cice40_params\x18\n \x01(\x0b\x32\".apio.common.proto.FpgaIce40ParamsH\x00R\x0cice40-params\x12\x45\n\x0b\x65\x63p5_params\x18\x0b \x01(\x0b\x32!.apio.common.proto.FpgaEcp5ParamsH\x00R\x0b\x65\x63p5-params\x12H\n\x0cgowin_params\x18\x0c \x01(\x0b\x32\".apio.common.proto.FpgaGowinParamsH\x00R\x0cgowin-params\x12K\n\rxilinx_params\x18\r \x01(\x0b\x32#.apio.common.proto.FpgaXilinxParamsH\x00R\rxilinx-paramsB\r\n\x0b\x61rch_params\"5\n\x14ProgrammerDefinition\x12\x0f\n\x07\x63ommand\x18\x01 \x02(\t\x12\x0c\n\x04\x61rgs\x18\x02 \x02(\t')
++DESCRIPTOR = _descriptor_pool.Default().AddSerializedFile(b'\n\x16\x61pio-definitions.proto\x12\x11\x61pio.common.proto\x1a\x11\x61pio-common.proto\"D\n\x16\x42oardProgrammerSection\x12\n\n\x02id\x18\x01 \x02(\t\x12\x1e\n\nextra_args\x18\x02 \x01(\tR\nextra-args\"Q\n\x0f\x42oardUsbSection\x12\x0b\n\x03vid\x18\x01 \x01(\t\x12\x0b\n\x03pid\x18\x02 \x01(\t\x12$\n\rproduct_regex\x18\x03 \x01(\tR\rproduct-regex\"6\n\x14\x42oardTinyprogSection\x12\x1e\n\nname_regex\x18\x01 \x02(\tR\nname-regex\"\xeb\x01\n\x0f\x42oardDefinition\x12\x13\n\x0b\x64\x65scription\x18\x01 \x02(\t\x12\x18\n\x07\x66pga_id\x18\x02 \x02(\tR\x07\x66pga-id\x12=\n\nprogrammer\x18\x03 \x02(\x0b\x32).apio.common.proto.BoardProgrammerSection\x12/\n\x03usb\x18\x04 \x01(\x0b\x32\".apio.common.proto.BoardUsbSection\x12\x39\n\x08tinyprog\x18\x05 \x01(\x0b\x32\'.apio.common.proto.BoardTinyprogSection\"_\n\x0f\x46pgaIce40Params\x12\"\n\x0cnextpnr_type\x18\x01 \x02(\tR\x0cnextpnr-type\x12(\n\x0fnextpnr_package\x18\x02 \x02(\tR\x0fnextpnr-package\"\x84\x01\n\x0e\x46pgaEcp5Params\x12\"\n\x0cnextpnr_type\x18\x01 \x02(\tR\x0cnextpnr-type\x12(\n\x0fnextpnr_package\x18\x02 \x02(\tR\x0fnextpnr-package\x12$\n\rnextpnr_speed\x18\x03 \x02(\tR\rnextpnr-speed\"\xab\x01\n\x0f\x46pgaGowinParams\x12\"\n\x0cyosys_family\x18\x01 \x02(\tR\x0cyosys-family\x12&\n\x0enextpnr_device\x18\x02 \x02(\tR\x0enextpnr-device\x12&\n\x0enextpnr_family\x18\x03 \x02(\tR\x0enextpnr-family\x12$\n\rpacker_device\x18\x04 \x02(\tR\rpacker-device\"~\n\x10\x46pgaXilinxParams\x12\x1e\n\nyosys_arch\x18\x01 \x02(\tR\nyosys-arch\x12\"\n\x0cyosys_family\x18\x02 \x02(\tR\x0cyosys-family\x12&\n\x0enextpnr_device\x18\x03 \x02(\tR\x0enextpnr-device\"<\n\x12\x46pgaCyclonevParams\x12&\n\x0enextpnr_device\x18\x01 \x02(\tR\x0enextpnr-device\"\xf5\x03\n\x0e\x46pgaDefinition\x12)\n\x04\x61rch\x18\x01 \x02(\x0e\x32\x1b.apio.common.proto.ApioArch\x12 \n\x0bvendor_part\x18\x02 \x02(\tR\x0bvendor-part\x12\x0c\n\x04size\x18\x03 \x02(\t\x12H\n\x0cice40_params\x18\n \x01(\x0b\x32\".apio.common.proto.FpgaIce40ParamsH\x00R\x0cice40-params\x12\x45\n\x0b\x65\x63p5_params\x18\x0b \x01(\x0b\x32!.apio.common.proto.FpgaEcp5ParamsH\x00R\x0b\x65\x63p5-params\x12H\n\x0cgowin_params\x18\x0c \x01(\x0b\x32\".apio.common.proto.FpgaGowinParamsH\x00R\x0cgowin-params\x12K\n\rxilinx_params\x18\r \x01(\x0b\x32#.apio.common.proto.FpgaXilinxParamsH\x00R\rxilinx-params\x12Q\n\x0f\x63yclonev_params\x18\x0e \x01(\x0b\x32%.apio.common.proto.FpgaCyclonevParamsH\x00R\x0f\x63yclonev-paramsB\r\n\x0b\x61rch_params\"5\n\x14ProgrammerDefinition\x12\x0f\n\x07\x63ommand\x18\x01 \x02(\t\x12\x0c\n\x04\x61rgs\x18\x02 \x02(\t')
+ 
+ _globals = globals()
+ _builder.BuildMessageAndEnumDescriptors(DESCRIPTOR, _globals)
+@@ -52,8 +52,10 @@ if not _descriptor._USE_C_DESCRIPTORS:
+   _globals['_FPGAGOWINPARAMS']._serialized_end=915
+   _globals['_FPGAXILINXPARAMS']._serialized_start=917
+   _globals['_FPGAXILINXPARAMS']._serialized_end=1043
+-  _globals['_FPGADEFINITION']._serialized_start=1046
+-  _globals['_FPGADEFINITION']._serialized_end=1464
+-  _globals['_PROGRAMMERDEFINITION']._serialized_start=1466
+-  _globals['_PROGRAMMERDEFINITION']._serialized_end=1519
++  _globals['_FPGACYCLONEVPARAMS']._serialized_start=1045
++  _globals['_FPGACYCLONEVPARAMS']._serialized_end=1105
++  _globals['_FPGADEFINITION']._serialized_start=1108
++  _globals['_FPGADEFINITION']._serialized_end=1609
++  _globals['_PROGRAMMERDEFINITION']._serialized_start=1611
++  _globals['_PROGRAMMERDEFINITION']._serialized_end=1664
+ # @@protoc_insertion_point(module_scope)
+diff --git a/apio/common/proto/stubs/apio_definitions_pb2.pyi b/apio/common/proto/stubs/apio_definitions_pb2.pyi
+index 3e1d3751..34b62462 100644
+--- a/apio/common/proto/stubs/apio_definitions_pb2.pyi
++++ b/apio/common/proto/stubs/apio_definitions_pb2.pyi
+@@ -88,8 +88,14 @@ class FpgaXilinxParams(_message.Message):
+     nextpnr_device: str
+     def __init__(self, yosys_arch: _Optional[str] = ..., yosys_family: _Optional[str] = ..., nextpnr_device: _Optional[str] = ...) -> None: ...
+ 
++class FpgaCyclonevParams(_message.Message):
++    __slots__ = ("nextpnr_device",)
++    NEXTPNR_DEVICE_FIELD_NUMBER: _ClassVar[int]
++    nextpnr_device: str
++    def __init__(self, nextpnr_device: _Optional[str] = ...) -> None: ...
++
+ class FpgaDefinition(_message.Message):
+-    __slots__ = ("arch", "vendor_part", "size", "ice40_params", "ecp5_params", "gowin_params", "xilinx_params")
++    __slots__ = ("arch", "vendor_part", "size", "ice40_params", "ecp5_params", "gowin_params", "xilinx_params", "cyclonev_params")
+     ARCH_FIELD_NUMBER: _ClassVar[int]
+     VENDOR_PART_FIELD_NUMBER: _ClassVar[int]
+     SIZE_FIELD_NUMBER: _ClassVar[int]
+@@ -97,6 +103,7 @@ class FpgaDefinition(_message.Message):
+     ECP5_PARAMS_FIELD_NUMBER: _ClassVar[int]
+     GOWIN_PARAMS_FIELD_NUMBER: _ClassVar[int]
+     XILINX_PARAMS_FIELD_NUMBER: _ClassVar[int]
++    CYCLONEV_PARAMS_FIELD_NUMBER: _ClassVar[int]
+     arch: _apio_common_pb2.ApioArch
+     vendor_part: str
+     size: str
+@@ -104,7 +111,8 @@ class FpgaDefinition(_message.Message):
+     ecp5_params: FpgaEcp5Params
+     gowin_params: FpgaGowinParams
+     xilinx_params: FpgaXilinxParams
+-    def __init__(self, arch: _Optional[_Union[_apio_common_pb2.ApioArch, str]] = ..., vendor_part: _Optional[str] = ..., size: _Optional[str] = ..., ice40_params: _Optional[_Union[FpgaIce40Params, _Mapping]] = ..., ecp5_params: _Optional[_Union[FpgaEcp5Params, _Mapping]] = ..., gowin_params: _Optional[_Union[FpgaGowinParams, _Mapping]] = ..., xilinx_params: _Optional[_Union[FpgaXilinxParams, _Mapping]] = ...) -> None: ...
++    cyclonev_params: FpgaCyclonevParams
++    def __init__(self, arch: _Optional[_Union[_apio_common_pb2.ApioArch, str]] = ..., vendor_part: _Optional[str] = ..., size: _Optional[str] = ..., ice40_params: _Optional[_Union[FpgaIce40Params, _Mapping]] = ..., ecp5_params: _Optional[_Union[FpgaEcp5Params, _Mapping]] = ..., gowin_params: _Optional[_Union[FpgaGowinParams, _Mapping]] = ..., xilinx_params: _Optional[_Union[FpgaXilinxParams, _Mapping]] = ..., cyclonev_params: _Optional[_Union[FpgaCyclonevParams, _Mapping]] = ...) -> None: ...
+ 
+ class ProgrammerDefinition(_message.Message):
+     __slots__ = ("command", "args")
+diff --git a/apio/managers/apio_definitions.py b/apio/managers/apio_definitions.py
+index ef2f9e96..a9b4e315 100644
+--- a/apio/managers/apio_definitions.py
++++ b/apio/managers/apio_definitions.py
+@@ -67,8 +67,14 @@ class ApioDefinitions:
+ 
+         # -- Read boards definitions as a json_dict.
+         # -- Custom definitions overrides apio standard definitions.
++        # -- APIO_DEFINITIONS replaces all the standard boards, including
++        # -- the ones of the mistral package.
++        mistral_boards = {}
++        if env_options.get(env_options.APIO_DEFINITIONS) is None:
++            mistral_boards = self._load_mistral_definitions("BOARDS.jsonc")
++
+         boards_json, self.custom_boards_ids = self._load_definitions(
+-            {},
++            mistral_boards,
+             BOARDS_JSONC,
+             self._package_definitions_dir,
+             self._project_definitions_dir,
+@@ -98,6 +104,9 @@ class ApioDefinitions:
+             ), f"Duplicate fpga id: {fpga_id}"
+             base_fpgas_dict[fpga_id] = fpga_def
+ 
++        # -- The mistral package is not available on all platforms.
++        base_fpgas_dict.update(self._load_mistral_definitions("FPGAS.jsonc"))
++
+         # -- Read fpgas definitions as json dicts.
+         # -- Custom definitions overrides apio standard definitions.
+         fpgas_json, self.custom_fpgas_ids = self._load_definitions(
+@@ -145,6 +154,14 @@ class ApioDefinitions:
+         # -- Validate the definitions we just loaded.
+         self._validate_definitions()
+ 
++    def _load_mistral_definitions(self, name: str) -> dict:
++        """Load definitions from the mistral package, or return an empty
++        dict if this platform doesn't have the package."""
++        path = self._apio_packages_dir / "mistral" / name
++        if not path.is_file():
++            return {}
++        return self._load_definitions_file(path)
++
+     @property
+     def package_definitions_dir(self) -> Path:
+         """Returns the dir from which the standard boards, fpgas, and
+diff --git a/apio/resources/config.jsonc b/apio/resources/config.jsonc
+index b04ebe90..cbbc73c0 100644
+--- a/apio/resources/config.jsonc
++++ b/apio/resources/config.jsonc
+@@ -16,6 +16,10 @@
+     "openxc7": {
+       "description": "Openxc7 toolchain (Xilinx FPGAs)"
+     },
++    // "mistral" package. Used on Windows and Linux x86-64.
++    "mistral": {
++      "description": "Mistral toolchain (Cyclone V FPGAs)"
++    },
+     // "verible" package. Used on all platforms.
+     "verible": {
+       "description": "Chips Alliance Verible toolset"
+@@ -68,12 +72,14 @@
+         "definitions",
+         "oss-cad-suite",
+         "openxc7",
++        "mistral",
+         "verible"
+       ],
+       "env": {
+         "add-to-path": [
+           "{oss-cad-suite}/bin",
+           "{openxc7}/bin",
++          "{mistral}/bin",
+           "{verible}/bin"
+         ],
+         "delete-env-vars": [
+@@ -98,6 +104,7 @@
+         "definitions",
+         "oss-cad-suite",
+         "openxc7",
++        "mistral",
+         "verible",
+         "drivers",
+         "graphviz"
+@@ -107,6 +114,7 @@
+           "{oss-cad-suite}\\bin",
+           "{oss-cad-suite}\\lib",
+           "{openxc7}\\bin",
++          "{mistral}\\bin",
+           "{openxc7}\\lib",
+           "{verible}\\bin",
+           "{drivers}\\bin",
+@@ -147,6 +155,6 @@
+     // For using Apio with the local remote config
+     // export APIO_REMOTE_CONFIG_URL="file:///Volumes/projects/apio-dev/repo/remote-config"
+     //
+-    "url": "https://github.com/fpgawars/apio/raw/main/remote-config"
++    "url": "https://github.com/gareththomasnz/apio-vscode/raw/cyclone-v/remote-config"
+   }
+ }
+diff --git a/apio/scons/plugin_cyclonev.py b/apio/scons/plugin_cyclonev.py
+new file mode 100644
+index 00000000..0ba6e986
+--- /dev/null
++++ b/apio/scons/plugin_cyclonev.py
+@@ -0,0 +1,176 @@
++"""Apio scons plugin for the Cyclone V architecture (nextpnr-mistral)."""
++
++# pylint: disable=duplicate-code
++
++from pathlib import Path
++from typing_extensions import override
++from SCons.Script import Builder, Copy
++from SCons.Builder import BuilderBase, CompositeBuilder
++from apio.common.common_util import SRC_SUFFIXES
++from apio.scons.apio_env import ApioEnv
++from apio.scons.plugin_base import PluginBase, ArchPluginInfo
++from apio.scons.plugin_util import (
++    verilator_lint_action,
++    has_testbench_name,
++    announce_testbench_action,
++    source_files_issue_scanner_action,
++    iverilog_action,
++    make_verilator_config_builder,
++    get_define_flags,
++)
++
++
++class PluginCyclonev(PluginBase):
++    """Apio scons plugin for the Cyclone V architecture."""
++
++    def __init__(self, apio_env: ApioEnv):
++        super().__init__(apio_env)
++
++        yosys_path = Path(apio_env.params.environment.yosys_path)
++        self.yosys_lib_dir = yosys_path / "intel_alm" / "common"
++        self.sim_lib_files = [
++            self.yosys_lib_dir / name
++            for name in [
++                "alm_sim.v",
++                "dff_sim.v",
++                "dsp_sim.v",
++                "misc_sim.v",
++            ]
++        ]
++        # -- The M10K model in mem_sim.v doesn't compile with iverilog, so
++        # -- it's used for lint only. PLLs and vendor megafunctions have
++        # -- declarations but no models.
++        self.lint_lib_files = self.sim_lib_files + [
++            self.yosys_lib_dir / "mem_sim.v",
++            yosys_path / "intel" / "common" / "altpll_bb.v",
++            self.yosys_lib_dir / "megafunction_bb.v",
++        ]
++
++    @override
++    def plugin_info(self) -> ArchPluginInfo:
++        """Return plugin specific parameters."""
++        return ArchPluginInfo(
++            constrains_file_suffix=".qsf",
++            pnr_file_suffix=".routed.rbf",
++            bitstream_file_suffix=".rbf",
++        )
++
++    @override
++    def make_synth_builder(self) -> BuilderBase | CompositeBuilder:
++        """Creates and returns the synth builder."""
++        apio_env = self.apio_env
++        params = apio_env.params
++
++        # -- -nodsp: nextpnr-mistral can't place the DSP multiplier cells,
++        # -- so multipliers are built from logic.
++        return Builder(
++            action=(
++                'yosys -p "synth_intel_alm -family cyclonev -nodsp '
++                '-top {0} {1}; write_json $TARGET" '
++                "{2} -DSYNTHESIZE {3} $SOURCES"
++            ).format(
++                params.apio_env_params.top_module,
++                " ".join(params.apio_env_params.yosys_extra_options),
++                "" if params.verbosity.all or params.verbosity.synth else "-q",
++                get_define_flags(apio_env),
++            ),
++            source_scanner=self.verilog_src_scanner,
++            src_suffix=SRC_SUFFIXES,
++            suffix=".json",
++        )
++
++    @override
++    def make_pnr_builder(self) -> BuilderBase | CompositeBuilder:
++        """Creates and returns the pnr builder. nextpnr-mistral writes the
++        bitstream itself."""
++        apio_env = self.apio_env
++        params = apio_env.params
++
++        def emitter(target, source, env):
++            _ = env  # Unused
++            target.append(apio_env.target + ".pnr")
++            return target, source
++
++        # -- No --compress-rbf, a compressed bitstream can't be loaded
++        # -- over JTAG.
++        return Builder(
++            action=(
++                "nextpnr-mistral --device {0} --qsf {1} --json $SOURCE "
++                "--rbf $TARGET --report {2} --timing-allow-fail {3} {4}"
++            ).format(
++                params.fpga_definition.cyclonev_params.nextpnr_device,
++                self.constrain_file(),
++                apio_env.target + ".pnr",
++                "" if params.verbosity.all or params.verbosity.pnr else "-q",
++                " ".join(params.apio_env_params.nextpnr_extra_options),
++            ),
++            src_suffix=".json",
++            suffix=".routed.rbf",
++            emitter=emitter,
++        )
++
++    @override
++    def make_bitstream_builder(self) -> BuilderBase | CompositeBuilder:
++        """Creates and returns the bitstream builder. There is no separate
++        packing step, so this only gives the file its final name."""
++        return Builder(
++            action=Copy("$TARGET", "$SOURCE"),
++            src_suffix=".routed.rbf",
++            suffix=".rbf",
++        )
++
++    @override
++    def make_testbench_compile_builder(self) -> BuilderBase | CompositeBuilder:
++        """Creates and returns the testbench compile builder."""
++        apio_env = self.apio_env
++        params = apio_env.params
++
++        assert apio_env.targeting_one_of("sim", "test")
++        assert params.target.HasField("sim") or params.target.HasField("test")
++
++        def action_generator(target, source, env, for_signature):
++            _ = (source, env, for_signature)  # Unused
++            testbench_file = str(target[0])
++            assert has_testbench_name(testbench_file), testbench_file
++            return [
++                announce_testbench_action(),
++                source_files_issue_scanner_action(),
++                iverilog_action(
++                    apio_env,
++                    verbose=params.verbosity.all,
++                    is_interactive=apio_env.targeting_one_of("sim"),
++                    # -- Select the Cyclone V timing data in the cell models.
++                    extra_params=["-Dcyclonev"],
++                    lib_dirs=[self.yosys_lib_dir],
++                    lib_files=self.sim_lib_files,
++                ),
++            ]
++
++        return Builder(
++            generator=action_generator,
++            source_scanner=self.verilog_src_scanner,
++            src_suffix=SRC_SUFFIXES,
++            suffix=".out",
++        )
++
++    @override
++    def make_lint_config_builder(self) -> BuilderBase:
++        """Creates and returns the lint config builder."""
++        assert self.apio_env.targeting_one_of("lint")
++        return make_verilator_config_builder(
++            self.yosys_lib_dir,
++            rules_to_suppress=["SPECIFYIGN"],
++        )
++
++    @override
++    def make_lint_builder(self) -> BuilderBase | CompositeBuilder:
++        """Creates and returns the lint builder."""
++        return Builder(
++            action=verilator_lint_action(
++                self.apio_env,
++                lib_dirs=[self.yosys_lib_dir],
++                lib_files=self.lint_lib_files,
++            ),
++            source_scanner=self.verilog_src_scanner,
++            src_suffix=SRC_SUFFIXES,
++        )
+diff --git a/apio/scons/scons_handler.py b/apio/scons/scons_handler.py
+index 1a00d560..de5c23e6 100644
+--- a/apio/scons/scons_handler.py
++++ b/apio/scons/scons_handler.py
+@@ -16,6 +16,7 @@ from apio.scons.plugin_ice40 import PluginIce40
+ from apio.scons.plugin_ecp5 import PluginEcp5
+ from apio.scons.plugin_gowin import PluginGowin
+ from apio.scons.plugin_xilinx import PluginXilinx
++from apio.scons.plugin_cyclonev import PluginCyclonev
+ from apio.common.proto.stubs.apio_common_pb2 import ApioArch
+ from apio.common.proto.stubs.apio_scons_pb2 import SimParams, SconsParams
+ from apio.common import apio_console, proto_util, apio_platforms
+@@ -108,6 +109,8 @@ class SconsHandler:
+                 plugin = PluginGowin(apio_env)
+             case ApioArch.xilinx:
+                 plugin = PluginXilinx(apio_env)
++            case ApioArch.cyclonev:
++                plugin = PluginCyclonev(apio_env)
+             case _:
+                 fatal_error(
+                     "Apio SConstruct dispatch error: unknown "
+diff --git a/apio/utils/util.py b/apio/utils/util.py
+index 87596281..5b907601 100644
+--- a/apio/utils/util.py
++++ b/apio/utils/util.py
+@@ -525,7 +525,7 @@ def fpga_arch_sort_key(fpga_arch: str) -> Any:
+ 
+     # -- The preferred order of architectures, Add more if adding new
+     # -- architectures.
+-    archs = ["ice40", "ecp5", "gowin", "xilinx"]
++    archs = ["ice40", "ecp5", "gowin", "xilinx", "cyclonev"]
+ 
+     # -- Primary key with preferred architecture first and  in the
+     # -- preferred order.
+diff --git a/remote-config/apio-1.7.x.jsonc b/remote-config/apio-1.7.x.jsonc
+index dbe426c6..a00abbd5 100644
+--- a/remote-config/apio-1.7.x.jsonc
++++ b/remote-config/apio-1.7.x.jsonc
+@@ -48,6 +48,18 @@
+         "package": "apio-openxc7-${PLATFORM}-${YYYYMMDD}.tgz"
+       }
+     },
++    // -- Mistral toolchain (nextpnr-mistral). Built by the
++    // -- build-cyclone-v workflow of apio-vscode.
++    "mistral": {
++      "repository": {
++        "name": "apio-vscode",
++        "organization": "gareththomasnz"
++      },
++      "release": {
++        "tag": "2026-12-16",
++        "package": "apio-mistral-${PLATFORM}-${YYYYMMDD}.tgz"
++      }
++    },
+     // -- Verible package
+     "verible": {
+       "repository": {
+diff --git a/tests/unit_tests/common/test_build_report.py b/tests/unit_tests/common/test_build_report.py
+index 23f65f0f..ecee79da 100644
+--- a/tests/unit_tests/common/test_build_report.py
++++ b/tests/unit_tests/common/test_build_report.py
+@@ -241,3 +241,35 @@ def test_hardware_pnr_parsing_failure(apio_runner: ApioRunner):
+                 read_build_report(file_path)
+         assert e.value.code == 1
+         assert "Error: Failed parsing json file" in log.out
++
++
++def test_read_build_report_cyclonev(apio_runner):
++    """Tests the read_build_report() function for Cyclone V hardware.pnr,
++    with entries from a real nextpnr-mistral report."""
++    with apio_runner.in_sandbox() as sb:
++        file_path = Path("_build/default/hardware.pnr")
++        sb.write_json_file(
++            file_path,
++            {
++                "utilization": {
++                    "MISTRAL_BUF": {"available": 0, "used": 8},
++                    "MISTRAL_COMB": {"available": 83820, "used": 35},
++                },
++                "fmax": {
++                    "clk_MISTRAL_IB_PAD_O_MISTRAL_CLKBUF_A_Q": {
++                        "achieved": 234.5,
++                        "constraint": 50,
++                    }
++                },
++            },
++        )
++
++        build_report = read_build_report(file_path)
++
++        assert build_report.arch == ApioArch.cyclonev
++        assert [r.name for r in build_report.resources] == [
++            "MISTRAL_BUF",
++            "MISTRAL_COMB",
++        ]
++        assert build_report.resources[0].percentage is None
++        assert build_report.clocks == [ClockReport(name="clk", fmax_mhz=234.5)]
+diff --git a/tests/unit_tests/managers/test_mistral_definitions.py b/tests/unit_tests/managers/test_mistral_definitions.py
+new file mode 100644
+index 00000000..f0ba8d3c
+--- /dev/null
++++ b/tests/unit_tests/managers/test_mistral_definitions.py
+@@ -0,0 +1,65 @@
++"""Tests of the loading of the definitions of the mistral package."""
++
++import shutil
++from pathlib import Path
++from apio.managers.apio_definitions import ApioDefinitions
++
++MISTRAL_DIR = Path(__file__).parents[3] / "toolchain" / "mistral"
++
++
++def _load(packages_dir: Path) -> ApioDefinitions:
++    """Loads definitions from a packages dir with minimal other packages."""
++    files = {
++        # One FPGA, because apio's validation assumes there is at least one.
++        "oss-cad-suite/FPGAS.jsonc": (
++            '{"ice40up5k-sg48": {"arch": "ice40", "vendor-part": "X",'
++            ' "size": "5k", "ice40-params":'
++            ' {"nextpnr-type": "up5k",'
++            ' "nextpnr-package": "sg48"}}}'
++        ),
++        "openxc7/FPGAS.jsonc": "{}",
++        "definitions/fpgas.jsonc": "{}",
++        "definitions/boards.jsonc": "{}",
++        "definitions/programmers.jsonc": (
++            '{"openfpgaloader": {"command": "openFPGALoader", "args": ""}}'
++        ),
++    }
++    for name, text in files.items():
++        (packages_dir / name).parent.mkdir(parents=True, exist_ok=True)
++        (packages_dir / name).write_text(text, encoding="utf-8")
++    return ApioDefinitions(packages_dir, None)
++
++
++def test_with_mistral_package(tmp_path: Path, monkeypatch):
++    """The board and FPGA come from the files that build.sh packages."""
++    monkeypatch.delenv("APIO_DEFINITIONS", raising=False)
++    (tmp_path / "mistral").mkdir()
++    for name in ["BOARDS.jsonc", "FPGAS.jsonc"]:
++        shutil.copy(MISTRAL_DIR / name, tmp_path / "mistral" / name)
++
++    definitions = _load(tmp_path)
++
++    assert definitions.boards["de10-nano"].fpga_id == "cyclonev-5cseba6u23i7"
++    assert "cyclonev-5cseba6u23i7" in definitions.fpgas
++
++
++def test_without_mistral_package(tmp_path: Path, monkeypatch):
++    """Platforms with no mistral package still load."""
++    monkeypatch.delenv("APIO_DEFINITIONS", raising=False)
++
++    definitions = _load(tmp_path)
++
++    assert not definitions.boards
++    assert list(definitions.fpgas) == ["ice40up5k-sg48"]
++
++
++def test_definitions_override(tmp_path: Path, monkeypatch):
++    """APIO_DEFINITIONS also replaces the boards of the mistral package."""
++    (tmp_path / "mistral").mkdir()
++    for name in ["BOARDS.jsonc", "FPGAS.jsonc"]:
++        shutil.copy(MISTRAL_DIR / name, tmp_path / "mistral" / name)
++    monkeypatch.setenv("APIO_DEFINITIONS", str(tmp_path / "definitions"))
++
++    definitions = _load(tmp_path)
++
++    assert not definitions.boards
+diff --git a/tests/unit_tests/scons/test_plugin_cyclonev.py b/tests/unit_tests/scons/test_plugin_cyclonev.py
+new file mode 100644
+index 00000000..e47d8f28
+--- /dev/null
++++ b/tests/unit_tests/scons/test_plugin_cyclonev.py
+@@ -0,0 +1,57 @@
++"""
++Tests of the scons plugin_cyclonev.py builders.
++"""
++
++from pathlib import Path
++from google.protobuf import text_format
++from tests.unit_tests.scons.testing import make_test_apio_env
++from tests.conftest import ApioRunner
++from apio.scons.plugin_cyclonev import PluginCyclonev
++from apio.common.proto.stubs.apio_definitions_pb2 import FpgaDefinition
++
++# -- The DE10-Nano FPGA.
++CYCLONEV_FPGA_DEFINITION = """
++arch: cyclonev
++vendor_part: "5CSEBA6U23I7"
++size: "110k"
++cyclonev_params {
++    nextpnr_device: "5CSEBA6U23I7"
++}
++"""
++
++
++def _make_env():
++    """Returns an apio env of a Cyclone V project."""
++    apio_env = make_test_apio_env()
++    apio_env.params.fpga_definition.CopyFrom(
++        text_format.Parse(CYCLONEV_FPGA_DEFINITION, FpgaDefinition())
++    )
++    return apio_env
++
++
++def test_synth_builder(apio_runner: ApioRunner):
++    """Synthesis targets Cyclone V without DSPs and writes the JSON."""
++    with apio_runner.in_sandbox():
++        action = str(PluginCyclonev(_make_env()).make_synth_builder().action)
++    assert "synth_intel_alm -family cyclonev -nodsp -top main " in action
++    assert "write_json $TARGET" in action
++
++
++def test_pnr_builder(apio_runner: ApioRunner):
++    """nextpnr-mistral reads the QSF and writes an uncompressed RBF."""
++    with apio_runner.in_sandbox() as sb:
++        sb.write_file("de10.qsf", "")
++        action = str(PluginCyclonev(_make_env()).make_pnr_builder().action)
++    assert action.startswith("nextpnr-mistral --device 5CSEBA6U23I7 ")
++    assert "--qsf de10.qsf" in action
++    assert "--rbf $TARGET" in action
++    assert f"--report {Path('_build', 'default', 'hardware.pnr')}" in action
++    assert "--compress-rbf" not in action
++
++
++def test_plugin_info(apio_runner: ApioRunner):
++    """The file types of a Cyclone V build."""
++    with apio_runner.in_sandbox():
++        info = PluginCyclonev(_make_env()).plugin_info()
++    assert info.constrains_file_suffix == ".qsf"
++    assert info.bitstream_file_suffix == ".rbf"
+diff --git a/toolchain/mistral/BOARDS.jsonc b/toolchain/mistral/BOARDS.jsonc
+new file mode 100644
+index 00000000..11eea7d0
+--- /dev/null
++++ b/toolchain/mistral/BOARDS.jsonc
+@@ -0,0 +1,11 @@
++// Cyclone V boards. Shipped inside the apio mistral package.
++{
++  "de10-nano": {
++    "description": "Terasic DE10-Nano",
++    "fpga-id": "cyclonev-5cseba6u23i7",
++    "programmer": {
++      "id": "openfpgaloader",
++      "extra-args": "-b de10nano"
++    }
++  }
++}
+diff --git a/toolchain/mistral/FPGAS.jsonc b/toolchain/mistral/FPGAS.jsonc
+new file mode 100644
+index 00000000..3d3b9523
+--- /dev/null
++++ b/toolchain/mistral/FPGAS.jsonc
+@@ -0,0 +1,11 @@
++// Cyclone V devices. Shipped inside the apio mistral package.
++{
++  "cyclonev-5cseba6u23i7": {
++    "arch": "cyclonev",
++    "vendor-part": "5CSEBA6U23I7",
++    "size": "110k",
++    "cyclonev-params": {
++      "nextpnr-device": "5CSEBA6U23I7"
++    }
++  }
++}
+diff --git a/toolchain/mistral/README.md b/toolchain/mistral/README.md
+new file mode 100644
+index 00000000..8d27c473
+--- /dev/null
++++ b/toolchain/mistral/README.md
+@@ -0,0 +1,32 @@
++# Cyclone V support (experimental)
++
++Adds the `cyclonev` architecture and the `de10-nano` board to apio, using
++Yosys, nextpnr-mistral and openFPGALoader.
++
++## Building and publishing
++
++The `cyclone-v` branch of https://github.com/gareththomasnz/apio-vscode applies
++this change to apio, builds the packages and publishes them. See
++`cyclone-v/README.md` there.
++
++## Programming a DE10-Nano
++
++* The on-board USB-Blaster II needs Intel's `blaster_6810.hex` firmware,
++  which ships with Quartus and isn't redistributed here. Set it in
++  `apio.ini`:
++
++      programmer-cmd = openFPGALoader -b de10nano --probe-firmware C:/path/blaster_6810.hex ${BIN_FILE}
++
++* Windows also needs a libusb compatible driver (WinUSB) for the
++  USB-Blaster II, which can be installed with Zadig.
++
++## Limitations
++
++* No DSP blocks (multipliers use logic) and no PLLs.
++* Every pin is configured as 3.3-V LVTTL, whatever the QSF says.
++* Every top level port needs a pin assignment.
++* The QSF reader ignores `create_clock`. Set the timing target with
++  `nextpnr-extra-options = --freq 50` in `apio.ini`.
++* Timing results have not been compared with Quartus.
++* The Linux package needs glibc 2.38 or later (e.g. Ubuntu 24.04).
++* Not tested on a physical board.
+diff --git a/toolchain/mistral/build.sh b/toolchain/mistral/build.sh
+new file mode 100755
+index 00000000..5c17be55
+--- /dev/null
++++ b/toolchain/mistral/build.sh
+@@ -0,0 +1,163 @@
++#!/usr/bin/env bash
++# Builds the apio 'mistral' package (nextpnr-mistral) from pinned sources.
++#
++#   ./build.sh <linux-x86-64|windows-amd64> <work-dir> <YYYY-MM-DD>
++#
++# Runs on Ubuntu 24.04. Needs: build-essential cmake ninja-build git curl
++# python3 libeigen3-dev libboost-program-options-dev libboost-iostreams-dev
++# libboost-filesystem-dev libboost-system-dev libboost-thread-dev
++# liblzma-dev zlib1g-dev libzstd-dev libbz2-dev, and for windows-amd64
++# g++-mingw-w64-x86-64-posix.
++set -euo pipefail
++
++NEXTPNR_COMMIT=2747fb63ac7bdb0e7ff096fe61adf58c92a3baa2
++# The revision that nextpnr's own CI builds against. Newer ones don't compile.
++MISTRAL_COMMIT=ebfc0dd2cc7d6d2159b641a397c88554840e93c9
++ZLIB_COMMIT=51b7f2abdade71cd9bb0e7a373ef2610ec6f9daf      # v1.3.1
++XZ_COMMIT=9331ce4009ddc839f5191d234cc41b2d4797376d        # v5.6.3
++BOOST_VERSION=1.86.0
++BOOST_SHA256=a4d99d032ab74c9c5e76eddcecc4489134282245fffa7e079c5804b92b45f51d
++
++PLATFORM="$1"
++TAG="$3"
++HERE="$(cd "$(dirname "$0")" && pwd)"
++mkdir -p "$2"
++WORK="$(cd "$2" && pwd)"
++JOBS="${JOBS:-$(nproc)}"
++export SOURCE_DATE_EPOCH=1765843200
++
++fetch() { # name url commit
++  local dir="$WORK/src/$1"
++  if [ ! -d "$dir/.git" ]; then
++    git init -q "$dir"
++    git -C "$dir" remote add origin "$2"
++  fi
++  git -C "$dir" fetch -q --depth 1 origin "$3"
++  git -C "$dir" checkout -qf FETCH_HEAD
++  git -C "$dir" submodule update -q --init --recursive --depth 1
++}
++
++fetch nextpnr https://github.com/YosysHQ/nextpnr "$NEXTPNR_COMMIT"
++fetch mistral https://github.com/Ravenslofty/mistral "$MISTRAL_COMMIT"
++# nextpnr-mistral assumes a 64-bit long, which Windows doesn't have.
++git -C "$WORK/src/nextpnr" apply "$HERE/nextpnr-windows.patch"
++
++NEXTPNR_ARGS=(-G Ninja -DARCH=mistral -DMISTRAL_ROOT="$WORK/src/mistral"
++  -DCMAKE_BUILD_TYPE=Release -DBUILD_GUI=OFF -DBUILD_PYTHON=OFF -DUSE_IPO=OFF)
++
++case "$PLATFORM" in
++  linux-x86-64)
++    cmake -S "$WORK/src/nextpnr" -B "$WORK/linux" "${NEXTPNR_ARGS[@]}" \
++      -DCMAKE_EXE_LINKER_FLAGS="-static-libgcc -static-libstdc++ -Wl,-z,noexecstack" \
++      -DBoost_USE_STATIC_LIBS=ON
++    # The database generator needs a lot of memory, so run one job at a time.
++    ninja -C "$WORK/linux" -j1 nextpnr-mistral
++    EXE="$WORK/linux/nextpnr-mistral"
++    strip "$EXE"
++    ;;
++
++  windows-amd64)
++    TRIPLE=x86_64-w64-mingw32
++    DEPS="$WORK/deps-win"
++
++    # The database generator runs during the build, so it is built natively
++    # first and then reused by the cross build.
++    cmake -S "$WORK/src/nextpnr" -B "$WORK/linux" "${NEXTPNR_ARGS[@]}"
++    ninja -C "$WORK/linux" -j1 mistral/generator/generator bbasm
++
++    cat > "$WORK/mingw.cmake" <<CMAKE
++set(CMAKE_SYSTEM_NAME Windows)
++set(CMAKE_SYSTEM_PROCESSOR AMD64)
++set(CMAKE_C_COMPILER $TRIPLE-gcc-posix)
++set(CMAKE_CXX_COMPILER $TRIPLE-g++-posix)
++set(CMAKE_RC_COMPILER $TRIPLE-windres)
++set(CMAKE_FIND_ROOT_PATH $DEPS)
++set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
++set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
++set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
++set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
++CMAKE
++
++    fetch zlib https://github.com/madler/zlib "$ZLIB_COMMIT"
++    fetch xz https://github.com/tukaani-project/xz "$XZ_COMMIT"
++    for lib in zlib xz; do
++      cmake -S "$WORK/src/$lib" -B "$WORK/win-$lib" -G Ninja \
++        -DCMAKE_TOOLCHAIN_FILE="$WORK/mingw.cmake" \
++        -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
++        -DBUILD_TESTING=OFF -DCMAKE_INSTALL_PREFIX="$DEPS"
++      ninja -C "$WORK/win-$lib" -j"$JOBS" install
++    done
++    # zlib also installs a DLL import library, which must not be picked.
++    rm -f "$DEPS"/lib/libzlib.dll.a "$DEPS"/bin/libzlib.dll
++    cp "$DEPS/lib/libzlibstatic.a" "$DEPS/lib/libz.a"
++    mkdir -p "$DEPS/include" "$DEPS/share"
++    cp -r /usr/include/eigen3 "$DEPS/include/"
++    cp -r /usr/share/eigen3 "$DEPS/share/"
++
++    mkdir -p "$WORK/dl"
++    BOOST_TAR="$WORK/dl/boost-$BOOST_VERSION.tar.xz"
++    [ -f "$BOOST_TAR" ] || curl -sSfL -o "$BOOST_TAR" \
++      "https://github.com/boostorg/boost/releases/download/boost-$BOOST_VERSION/boost-$BOOST_VERSION-b2-nodocs.tar.xz"
++    echo "$BOOST_SHA256  $BOOST_TAR" | sha256sum -c -
++    mkdir -p "$WORK/src/boost"
++    tar -xf "$BOOST_TAR" -C "$WORK/src/boost" --strip-components=1
++    (
++      cd "$WORK/src/boost"
++      ./bootstrap.sh > bootstrap.log
++      echo "using gcc : mingw : $TRIPLE-g++-posix ;" > user-config.jam
++      ./b2 -j"$JOBS" --user-config=user-config.jam --prefix="$DEPS" \
++        --layout=system toolset=gcc-mingw target-os=windows \
++        address-model=64 architecture=x86 variant=release link=static \
++        threading=multi --with-program_options --with-iostreams \
++        --with-filesystem --with-system --with-thread \
++        -sNO_BZIP2=1 -sNO_ZSTD=1 -sNO_LZMA=1 \
++        -sZLIB_INCLUDE="$DEPS/include" -sZLIB_LIBPATH="$DEPS/lib" \
++        install > b2.log
++    )
++
++    # Mistral embeds its database with a bare 'ld', which has to be the
++    # Windows one during this build.
++    mkdir -p "$WORK/shim" "$WORK/win/mistral/generator"
++    printf '#!/bin/sh\nexec %s-ld "$@"\n' "$TRIPLE" > "$WORK/shim/ld"
++    chmod +x "$WORK/shim/ld"
++    cp "$WORK/linux/mistral/generator/generator" \
++      "$WORK/win/mistral/generator/generator"
++
++    cmake -S "$WORK/src/nextpnr" -B "$WORK/win" "${NEXTPNR_ARGS[@]}" \
++      -DCMAKE_TOOLCHAIN_FILE="$WORK/mingw.cmake" \
++      -DBBA_IMPORT="$WORK/linux/bba-export.cmake" \
++      -DCMAKE_CXX_FLAGS="-I$DEPS/include -DLZMA_API_STATIC" \
++      -DCMAKE_EXE_LINKER_FLAGS="-static -L$DEPS/lib -Wl,--no-insert-timestamp" \
++      -DBoost_USE_STATIC_LIBS=ON
++    PATH="$WORK/shim:$PATH" ninja -C "$WORK/win" -j1 nextpnr-mistral
++    EXE="$WORK/win/nextpnr-mistral.exe"
++    $TRIPLE-strip "$EXE"
++    ;;
++
++  *)
++    echo "Unsupported platform: $PLATFORM" >&2
++    exit 1
++    ;;
++esac
++
++PKG="$WORK/pkg-$PLATFORM"
++rm -rf "$PKG"
++mkdir -p "$PKG/bin" "$PKG/licenses"
++cp "$EXE" "$PKG/bin/"
++cp "$HERE/FPGAS.jsonc" "$HERE/BOARDS.jsonc" "$PKG/"
++cp "$WORK/src/nextpnr/COPYING" "$PKG/licenses/nextpnr"
++cp "$WORK/src/mistral/LICENSE" "$PKG/licenses/mistral"
++cat > "$PKG/BUILD-INFO.json" <<JSON
++{
++  "package-name": "mistral",
++  "platform-id": "$PLATFORM",
++  "release-tag": "$TAG",
++  "nextpnr-commit": "$NEXTPNR_COMMIT",
++  "mistral-commit": "$MISTRAL_COMMIT"
++}
++JSON
++
++OUT="$WORK/apio-mistral-$PLATFORM-${TAG//-/}.tgz"
++tar -C "$PKG" --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 \
++  -cf - . | gzip -n > "$OUT"
++echo "Built $OUT"
+diff --git a/toolchain/mistral/nextpnr-windows.patch b/toolchain/mistral/nextpnr-windows.patch
+new file mode 100644
+index 00000000..a2328c6a
+--- /dev/null
++++ b/toolchain/mistral/nextpnr-windows.patch
+@@ -0,0 +1,36 @@
++diff --git a/common/kernel/embed.cc b/common/kernel/embed.cc
++index 52b7e03..aecd09a 100644
++--- a/common/kernel/embed.cc
+++++ b/common/kernel/embed.cc
++@@ -2,6 +2,9 @@
++ #if defined(WIN32)
++ #define NOMINMAX
++ #include <windows.h>
+++// These macros clash with names in Mistral.
+++#undef IN
+++#undef OUT
++ #endif
++ #include <boost/iostreams/device/mapped_file.hpp>
++ #include <filesystem>
++diff --git a/mistral/pack.cc b/mistral/pack.cc
++index 5dae403..0a8f360 100644
++--- a/mistral/pack.cc
+++++ b/mistral/pack.cc
++@@ -419,7 +419,7 @@ struct MistralPacker
++ 
++             // One could remove the std::max here and the `- bit_offset`s here,
++             // because they would cancel out, but I think this way is less confusing.
++-            int addr_offset = std::max(12 - std::max(abits, dbits == 40 ? 8L : 9L), 0L);
+++            int addr_offset = std::max(12 - std::max(abits, dbits == 40 ? int64_t(8) : int64_t(9)), int64_t(0));
++             int bit_offset = (abits == 13);
++             if (abits == 13) {
++                 ci->pin_data[ctx->id("A1ADDR[0]")].bel_pins = {ctx->id("DATAAIN[4]")};
++@@ -472,7 +472,7 @@ struct MistralPacker
++             bit_offset = dbits == 40 ? 20 : 0;
++ 
++             // Write port
++-            for (int bit = 0; bit < std::min(dbits, 20L); bit++)
+++            for (int bit = 0; bit < std::min(dbits, int64_t(20)); bit++)
++                 for (int offset : offsets)
++                     ci->pin_data[ctx->idf("A1DATA[%d]", bit)].bel_pins.push_back(ctx->idf("DATAAIN[%d]", bit + offset));
++ 

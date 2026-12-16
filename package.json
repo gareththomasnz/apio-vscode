@@ -6,8 +6,8 @@
   "publisher": "fpgawars",
   "icon": "media/market-icon.png",
   "appConstants": {
-    "apioCliReleaseRepo": "fpgawars/apio",
-    "apioCliReleaseTag": "2026-12-01"
+    "apioCliReleaseRepo": "gareththomasnz/apio-vscode",
+    "apioCliReleaseTag": "2026-12-16"
   },
   "categories": [
     "Programming Languages",
