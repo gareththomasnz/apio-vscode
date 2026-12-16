@@ -10,17 +10,15 @@ and the DE10-Nano board.
   plus the `mistral` package from this repository's releases.
 * `../.github/workflows/build-cyclone-v.yaml`: builds everything.
 
-## Publishing
+## Release
 
-The extension on this branch **does not work until the release exists**.
+The extension on this branch downloads the Apio CLI and the packages from the
+[2026-12-16 release](https://github.com/gareththomasnz/apio-vscode/releases/tag/2026-12-16).
 
-1. Enable GitHub Actions for this repository (Actions tab).
-2. Check that the `build-cyclone-v` run on the `cyclone-v` branch passes. If
-   there's no run, push a commit to the branch.
-3. On the Releases page, draft a new release with the new tag `2026-12-16`,
-   target `cyclone-v`, and publish it.
-4. The workflow runs again, adds the files to the release and then installs
-   them on Windows and builds the example (`verify-windows`).
+To publish a new one, use a new date as the tag in `package.json`
+(`apioCliReleaseTag`) and in the `mistral` entry of
+`remote-config/apio-1.7.x.jsonc`, push to `cyclone-v`, then create a release
+with that tag targeting `cyclone-v`.
 
 ## Installing
 
