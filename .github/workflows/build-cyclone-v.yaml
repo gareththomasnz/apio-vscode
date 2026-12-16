@@ -176,8 +176,13 @@ jobs:
             apio-mistral-*.tgz apio-cli-*-bundle.* apio-*.vsix
 
   # Installs the published packages and builds the example on real Windows.
+  # On a branch push this tests the release that's already published.
   verify-windows:
     needs: [prepare, release]
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.release.result == 'success' ||
+      (github.ref_type == 'branch' && needs.release.result == 'skipped'))
     runs-on: windows-latest
     defaults:
       run:
@@ -193,14 +198,22 @@ jobs:
           git -C src apply "$PWD/cyclone-v/apio.patch"
           cp -r src/toolchain/mistral/examples/de10-nano-blinky project
       - name: Download the published bundle
+        id: bundle
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.prepare.outputs.tag }}
         run: |
+          if [ "$GITHUB_REF_TYPE" = branch ] &&
+              ! gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::notice::No release $TAG yet, nothing to verify."
+            exit 0
+          fi
+          echo "found=true" >> "$GITHUB_OUTPUT"
           gh release download "$TAG" -p "apio-cli-windows-amd64-*-bundle.zip"
           7z x apio-cli-windows-amd64-*-bundle.zip > /dev/null
       - name: Install the packages and build for the DE10-Nano
+        if: steps.bundle.outputs.found == 'true'
         run: |
           export PATH="$PWD/apio:$PATH"
           apio packages install

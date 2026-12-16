@@ -914,6 +914,83 @@ index 00000000..5c17be55
 +tar -C "$PKG" --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 \
 +  -cf - . | gzip -n > "$OUT"
 +echo "Built $OUT"
+diff --git a/toolchain/mistral/examples/de10-nano-blinky/apio.ini b/toolchain/mistral/examples/de10-nano-blinky/apio.ini
+new file mode 100644
+index 00000000..a39d6da6
+--- /dev/null
++++ b/toolchain/mistral/examples/de10-nano-blinky/apio.ini
+@@ -0,0 +1,9 @@
++[env:default]
++board = de10-nano
++top-module = main
++; Clock target for the timing report. The QSF reader has no create_clock.
++nextpnr-extra-options = --freq 50
++
++; The on-board USB-Blaster II needs Intel's blaster_6810.hex, which ships
++; with Quartus. Uncomment and set the path before running 'apio upload'.
++; programmer-cmd = openFPGALoader -b de10nano --probe-firmware C:/path/to/blaster_6810.hex ${BIN_FILE}
+diff --git a/toolchain/mistral/examples/de10-nano-blinky/main.qsf b/toolchain/mistral/examples/de10-nano-blinky/main.qsf
+new file mode 100644
+index 00000000..b1291959
+--- /dev/null
++++ b/toolchain/mistral/examples/de10-nano-blinky/main.qsf
+@@ -0,0 +1,18 @@
++set_location_assignment PIN_V11 -to clk
++set_location_assignment PIN_W15 -to led[0]
++set_location_assignment PIN_AA24 -to led[1]
++set_location_assignment PIN_V16 -to led[2]
++set_location_assignment PIN_V15 -to led[3]
++set_location_assignment PIN_AF26 -to led[4]
++set_location_assignment PIN_AE26 -to led[5]
++set_location_assignment PIN_Y16 -to led[6]
++set_location_assignment PIN_AA23 -to led[7]
++set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to clk
++set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led[0]
++set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led[1]
++set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led[2]
++set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led[3]
++set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led[4]
++set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led[5]
++set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led[6]
++set_instance_assignment -name IO_STANDARD "3.3-V LVTTL" -to led[7]
+diff --git a/toolchain/mistral/examples/de10-nano-blinky/main.v b/toolchain/mistral/examples/de10-nano-blinky/main.v
+new file mode 100644
+index 00000000..3e7b6b2d
+--- /dev/null
++++ b/toolchain/mistral/examples/de10-nano-blinky/main.v
+@@ -0,0 +1,9 @@
++// Blinks the eight DE10-Nano LEDs as a binary counter.
++module main (
++    input        clk,  // 50 MHz
++    output [7:0] led
++);
++  reg [31:0] count = 0;
++  always @(posedge clk) count <= count + 1;
++  assign led = count[31:24];
++endmodule
+diff --git a/toolchain/mistral/examples/de10-nano-blinky/main_tb.v b/toolchain/mistral/examples/de10-nano-blinky/main_tb.v
+new file mode 100644
+index 00000000..40e34a8a
+--- /dev/null
++++ b/toolchain/mistral/examples/de10-nano-blinky/main_tb.v
+@@ -0,0 +1,17 @@
++`timescale 10ns / 1ns
++
++module main_tb;
++  reg clk = 0;
++  wire [7:0] led;
++  always #1 clk = ~clk;
++
++  main dut (.clk(clk), .led(led));
++
++  initial begin
++    $dumpvars(0, main_tb);
++    repeat (100) @(posedge clk);
++    #1;
++    if (dut.count !== 100) $fatal(1, "count = %0d", dut.count);
++    $finish;
++  end
++endmodule
 diff --git a/toolchain/mistral/nextpnr-windows.patch b/toolchain/mistral/nextpnr-windows.patch
 new file mode 100644
 index 00000000..a2328c6a
